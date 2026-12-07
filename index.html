@@ -20,6 +20,12 @@ main{padding-block:clamp(1.7rem,5vw,4rem) 3rem}
 h1,h2,p{margin:0} h1{font-size:clamp(2rem,6vw,3.8rem);line-height:1.04;letter-spacing:-.045em;overflow-wrap:anywhere}
 h2{font-size:clamp(1.2rem,3vw,1.58rem);line-height:1.25}
 .lead{margin-top:1rem;color:var(--muted);font-size:1.12rem}
+.modes{margin-top:1.5rem}
+.modes legend{font-size:.875rem;letter-spacing:0;margin-bottom:.5rem}
+.mode-choices{display:flex;flex-wrap:wrap;gap:.45rem}
+.mode-option{display:flex;align-items:center;gap:.45rem;min-height:2.75rem;padding:.45rem .8rem;background:var(--white);border:1px solid var(--line);border-radius:.65rem;cursor:pointer;font-weight:650}
+.mode-option:has(input:checked){color:var(--accent-dark);border-color:var(--accent);background:#edf8f2}
+.mode-option input{margin:0;width:1rem;height:1rem;accent-color:var(--accent)}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin-top:2rem}
 .card,.panel{background:var(--white);border:1px solid var(--line);border-radius:1rem}
 .card{padding:1.25rem;display:flex;flex-direction:column;align-items:flex-start;gap:.85rem;min-height:11rem}
@@ -70,6 +76,13 @@ const number = new Intl.NumberFormat("ru");
 const statusText = { good: "Правильно", bad: "Неправильно", skipped: "Без ответа" };
 const questionsPerAttempt = 5;
 const duration = 5 * 60 * 1000;
+const modeKey = "bzhd-test-mode";
+let mode = "check";
+try {
+  if (localStorage.getItem(modeKey) === "classic") mode = "classic";
+} catch {
+  // Keep the default when browser storage is unavailable.
+}
 let attempt;
 let ticker;
 
@@ -106,6 +119,28 @@ function renderHome(moveFocus) {
   clock.hidden = true;
   const title = heading("h1", "", "Тесты по БЖД");
   const lead = node("p", "lead", "Выберите тему. В каждой попытке 5 вопросов и 5 минут.");
+  const modes = node("fieldset", "modes");
+  modes.append(node("legend", "", "Режим прохождения"));
+  const modeChoices = node("div", "mode-choices");
+  for (const [value, label] of [["check", "С проверкой"], ["classic", "Обычный"]]) {
+    const option = node("label", "mode-option");
+    const input = node("input");
+    input.type = "radio";
+    input.name = "mode";
+    input.value = value;
+    input.checked = value === mode;
+    input.addEventListener("change", () => {
+      mode = value;
+      try {
+        localStorage.setItem(modeKey, value);
+      } catch {
+        // The chosen mode still applies for the current page.
+      }
+    });
+    option.append(input, node("span", "", label));
+    modeChoices.append(option);
+  }
+  modes.append(modeChoices);
   const grid = node("div", "grid");
   for (const topic of topics) {
     const card = node("article", "card");
@@ -114,7 +149,7 @@ function renderHome(moveFocus) {
     card.append(node("h2", "", topic.title), node("p", "tag", questionCount(topic.questions.length) + " в базе"), startButton);
     grid.append(card);
   }
-  app.replaceChildren(title, lead, grid);
+  app.replaceChildren(title, lead, modes, grid);
   if (moveFocus) title.focus();
 }
 
@@ -134,7 +169,7 @@ function start(topic) {
     order: shuffled(question.options.map((_, index) => index)),
     selected: null
   }));
-  attempt = { topic, items, index: 0, deadline: Date.now() + duration };
+  attempt = { topic, items, index: 0, mode, deadline: Date.now() + duration };
   clock.hidden = false;
   updateClock();
   ticker = setInterval(updateClock, 200);
@@ -160,6 +195,8 @@ document.addEventListener("visibilitychange", () => {
 function renderQuestion() {
   const { topic, items, index } = attempt;
   const question = items[index];
+  const requiresCheck = attempt.mode === "check";
+  let checked = false;
   const wrapper = node("section", "narrow");
   const position = heading("p", "eyebrow", "Вопрос " + (index + 1) + " из " + items.length);
   const title = node("h1", "quiz-title", topic.title);
@@ -173,8 +210,8 @@ function renderQuestion() {
   const answer = node("div");
   answer.setAttribute("role", "status");
 
-  const reveal = button("Посмотреть ответ", () => {
-    if (!updateClock()) return;
+  function showAnswer() {
+    checked = true;
     const correct = question.selected === question.correct;
     answer.className = "callout " + (correct ? "good" : "bad");
     answer.append(node("strong", "", correct ? "Правильно." : "Неправильно."));
@@ -184,12 +221,23 @@ function renderQuestion() {
       if (optionIndex === question.correct) label.classList.add("good");
       else if (optionIndex === question.selected) label.classList.add("bad");
     }
+  }
+
+  const reveal = button("Посмотреть ответ", () => {
+    if (!updateClock()) return;
+    showAnswer();
     reveal.disabled = true;
     next.focus();
   }, "secondary");
   const last = index === items.length - 1;
-  const next = button(last ? "Завершить тест" : "Следующий вопрос", () => {
+  const nextLabel = requiresCheck ? "Проверить" : last ? "Завершить тест" : "Следующий вопрос";
+  const next = button(nextLabel, () => {
     if (!updateClock()) return;
+    if (requiresCheck && !checked) {
+      showAnswer();
+      next.textContent = "Далее";
+      return;
+    }
     if (last) finish(false);
     else {
       attempt.index++;
@@ -218,7 +266,8 @@ function renderQuestion() {
 
   fieldset.append(options);
   const actions = node("div", "actions");
-  actions.append(reveal, next);
+  if (!requiresCheck) actions.append(reveal);
+  actions.append(next);
   panel.append(fieldset, answer, actions);
   wrapper.append(position, title, progress, panel);
   app.replaceChildren(wrapper);
