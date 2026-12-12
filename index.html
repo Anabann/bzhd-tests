@@ -64,6 +64,15 @@ legend{font-size:clamp(1.15rem,3vw,1.48rem);font-weight:750;line-height:1.32;pad
 .status{font-size:.875rem;font-weight:750;display:block;margin-bottom:.35rem;color:var(--muted)}
 .status.good{color:var(--good)}.status.bad{color:var(--bad)}
 .result-header{margin-bottom:1rem}
+.home-heading,.bank-heading{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:1rem}
+.bank-filter{display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;gap:.35rem;margin:1.5rem 0 .65rem;font-weight:700}
+.bank-filter select{max-width:100%;min-height:2.75rem;padding:.45rem .6rem;border:1px solid #abbfb5;border-radius:.65rem;color:var(--ink);background:var(--white);font:inherit}
+.bank-group{margin-top:1.5rem}
+.bank-list{display:grid;gap:.7rem;margin:.65rem 0 0;padding-inline-start:1.9rem}
+.bank-question{margin:0;font-size:1.05rem;line-height:1.4;overflow-wrap:anywhere}
+.bank-options{display:grid;gap:.25rem;margin:.65rem 0;padding-inline-start:1.2rem;overflow-wrap:anywhere}
+.bank-answer summary{width:fit-content;min-height:2.75rem;padding-block:.6rem;color:var(--accent-dark);font-weight:700;cursor:pointer}
+.bank-answer p{overflow-wrap:anywhere;color:var(--good)}
 [hidden]{display:none!important}
 @media(max-width:36rem){.grid{grid-template-columns:1fr;margin-top:1.5rem}.card{min-height:0}.actions button{flex:1 1 11rem}}
 </style>
@@ -118,6 +127,8 @@ function renderHome(moveFocus) {
   attempt = undefined;
   clock.hidden = true;
   const title = heading("h1", "", "Тесты по БЖД");
+  const header = node("div", "home-heading");
+  header.append(title, button("Банк вопросов", renderBank, "secondary"));
   const lead = node("p", "lead", "Выберите тему. В каждой попытке 5 вопросов и 5 минут.");
   const modes = node("fieldset", "modes");
   modes.append(node("legend", "", "Режим прохождения"));
@@ -149,8 +160,56 @@ function renderHome(moveFocus) {
     card.append(node("h2", "", topic.title), node("p", "tag", questionCount(topic.questions.length) + " в базе"), startButton);
     grid.append(card);
   }
-  app.replaceChildren(title, lead, modes, grid);
+  app.replaceChildren(header, lead, modes, grid);
   if (moveFocus) title.focus();
+}
+
+function renderBank() {
+  const wrapper = node("section", "narrow");
+  const title = heading("h1", "quiz-title", "Банк вопросов");
+  const header = node("div", "bank-heading");
+  header.append(title, button("К списку тестов", () => renderHome(true), "secondary"));
+
+  const filter = node("div", "bank-filter");
+  const label = node("label", "", "Тема");
+  label.htmlFor = "bank-topic";
+  const select = node("select");
+  select.id = "bank-topic";
+  select.add(new Option("Все темы", "all"));
+  topics.forEach((topic, index) => select.add(new Option(topic.title, String(index))));
+  filter.append(label, select);
+
+  const count = node("p", "tag");
+  count.setAttribute("role", "status");
+  const results = node("div");
+
+  function updateQuestions() {
+    const visibleTopics = select.value === "all" ? topics : [topics[Number(select.value)]];
+    const groups = visibleTopics.map(topic => {
+      const section = node("section", "bank-group");
+      const list = node("ol", "bank-list");
+      for (const question of topic.questions) {
+        const card = node("li", "panel");
+        const options = node("ul", "bank-options");
+        for (const option of question.options) options.append(node("li", "answer-text", option));
+        const answer = node("details", "bank-answer");
+        answer.append(node("summary", "", "Правильный ответ"), node("p", "answer-text", question.options[question.correct]));
+        card.append(node("h3", "bank-question question-text", question.text), options, answer);
+        list.append(card);
+      }
+      section.append(node("h2", "", topic.title), list);
+      return section;
+    });
+    results.replaceChildren(...groups);
+    count.textContent = questionCount(visibleTopics.reduce((total, topic) => total + topic.questions.length, 0));
+  }
+
+  select.addEventListener("change", updateQuestions);
+  wrapper.append(header, filter, count, results);
+  app.replaceChildren(wrapper);
+  updateQuestions();
+  title.focus();
+  window.scrollTo(0, 0);
 }
 
 function shuffled(items) {
